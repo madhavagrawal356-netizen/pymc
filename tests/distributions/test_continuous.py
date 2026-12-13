@@ -151,6 +151,34 @@ class TestBoundedContinuous:
         assert np.array_equal(lower_interval.eval(), [-1])
         assert upper_interval is None
 
+    def test_wald_default_transform(self):
+        with pm.Model() as model:
+            alpha_data = pm.Data("alpha_data", 5.0)
+            pm.Wald("unshifted", mu=1, lam=2)
+            pm.Wald("zero", mu=1, lam=2, alpha=floatX(np.zeros(2)))
+            pm.Wald("shifted", mu=1, lam=2, alpha=floatX(np.array([0.0, 5.0])))
+            pm.Wald("symbolic", mu=1, lam=2, alpha=alpha_data)
+
+        # A zero shift keeps the log transform, and with it the value variable name
+        assert model.rvs_to_transforms[model["unshifted"]] is pm.distributions.transforms.log
+        assert model.rvs_to_transforms[model["zero"]] is pm.distributions.transforms.log
+        assert [v.name for v in model.value_vars] == [
+            "unshifted_log__",
+            "zero_log__",
+            "shifted_interval__",
+            "symbolic_interval__",
+        ]
+
+        # Otherwise the transform maps onto the support (alpha, inf). A log transform would
+        # map -1 to exp(-1), below alpha=5, where the logp is -inf.
+        for name, alpha in [("shifted", [0.0, 5.0]), ("symbolic", 5.0)]:
+            rv = model[name]
+            backward = model.rvs_to_transforms[rv].backward(np.full(2, -1.0), *rv.owner.inputs)
+            npt.assert_allclose(backward.eval(), np.add(alpha, np.exp(-1.0)))
+
+        point = {name: np.full_like(val, -1.0) for name, val in model.initial_point().items()}
+        assert all(np.isfinite(logp).all() for logp in model.compile_logp(sum=False)(point))
+
 
 def laplace_asymmetric_logpdf(value, kappa, b, mu):
     kapinv = 1 / kappa

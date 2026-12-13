@@ -52,6 +52,7 @@ from pymc.dims import (
     Wald,
     Weibull,
 )
+from pymc.dims.distributions.transforms import IntervalTransform, LogTransform
 from tests.dims.utils import assert_equivalent_logp_graph, assert_equivalent_random_graph
 
 pytestmark = pytest.mark.filterwarnings("error")
@@ -327,8 +328,21 @@ def test_wald():
         regular_distributions.Wald("x", mu=2, lam=3, dims="a")
         regular_distributions.Wald("y", lam=3, phi=1.5, alpha=1, dims="a")
 
+    # The default transform is bounded at a nonzero shift alpha, as in the regular distribution
+    assert isinstance(model.rvs_to_transforms[model["x"]], LogTransform)
+    assert isinstance(model.rvs_to_transforms[model["y"]], IntervalTransform)
     assert_equivalent_random_graph(model, reference_model)
     assert_equivalent_logp_graph(model, reference_model)
+
+
+def test_wald_symbolic_alpha():
+    # IntervalTransform needs constant bounds, so a symbolic shift keeps the log transform
+    with Model() as model:
+        alpha = HalfNormal("alpha")
+        Wald("x", mu=2, lam=3, alpha=alpha)
+
+    assert isinstance(model.rvs_to_transforms[model["x"]], LogTransform)
+    assert np.isfinite(model.compile_logp()(model.initial_point()))
 
 
 def test_weibull():

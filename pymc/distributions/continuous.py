@@ -982,8 +982,8 @@ class Wald(PositiveContinuous):
         plt.show()
 
     ========  =============================
-    Support   :math:`x \in (0, \infty)`
-    Mean      :math:`\mu`
+    Support   :math:`x \in (\alpha, \infty)`
+    Mean      :math:`\mu + \alpha`
     Variance  :math:`\dfrac{\mu^3}{\lambda}`
     ========  =============================
 
@@ -1116,6 +1116,19 @@ class Wald(PositiveContinuous):
             alpha >= 0,
             msg="mu > 0, lam > 0, alpha >= 0",
         )
+
+
+@_default_transform.register(Wald)
+def wald_default_transform(op, rv):
+    # The support is (alpha, inf). Keep the log transform, and its value variable name,
+    # for the default zero shift, and bound the transform at alpha otherwise.
+    alpha_index = 4  # rng, size, mu, lam, alpha
+    try:
+        if get_underlying_scalar_constant_value(rv.owner.inputs[alpha_index]) == 0:
+            return transforms.log
+    except NotScalarConstantError:
+        pass
+    return bounded_cont_transform(op, rv, (alpha_index, None))
 
 
 class BetaClippedRV(BetaRV):
